@@ -1,3 +1,5 @@
+#include "i18n.h"
+#include "mainwindow.h"
 #include "simulation.h"
 #include "simulationview.h"
 
@@ -43,7 +45,16 @@ private slots:
     void mouseAddsBodyWithVelocity();
     void mouseMovesBody();
     void mouseRemovesBodyWithRightClick();
+    void translationsAreAvailable();
+    void languageSwitchRetranslatesUi();
+    void cleanup();
 };
+
+// 各テストの後で言語をソース言語に戻し、テスト間で影響しないようにする。
+void TestSimulation::cleanup()
+{
+    i18n::install(QStringLiteral("en"));
+}
 
 void TestSimulation::energyIsConserved_data()
 {
@@ -254,6 +265,40 @@ void TestSimulation::mouseRemovesBodyWithRightClick()
     sendMouse(&view, QEvent::MouseButtonPress, QPointF(5.0, 5.0), Qt::RightButton,
               Qt::RightButton);
     QCOMPARE(sim.bodyCount(), 3);
+}
+
+void TestSimulation::translationsAreAvailable()
+{
+    QVERIFY(i18n::supportedLanguages().contains(QStringLiteral("en")));
+    QVERIFY(i18n::supportedLanguages().contains(QStringLiteral("ja")));
+    QCOMPARE(i18n::nativeName(QStringLiteral("ja")), QStringLiteral("日本語"));
+
+    // システムのロケールが何であれ、対応している言語に落ちること。
+    QVERIFY(i18n::supportedLanguages().contains(i18n::systemLanguage()));
+
+    // 空文字はシステム追従。install() は実際に適用した言語を返す。
+    QCOMPARE(i18n::install(QString::fromLatin1(i18n::kSystemLanguage)),
+             i18n::systemLanguage());
+    QCOMPARE(i18n::requestedLanguage(), QString::fromLatin1(i18n::kSystemLanguage));
+    QCOMPARE(i18n::install(QStringLiteral("ja")), QStringLiteral("ja"));
+    QCOMPARE(i18n::requestedLanguage(), QStringLiteral("ja"));
+}
+
+void TestSimulation::languageSwitchRetranslatesUi()
+{
+    i18n::install(QStringLiteral("en"));
+    MainWindow window;
+    const QString english = window.windowTitle();
+    QCOMPARE(english, QStringLiteral("Three-Body Simulator"));
+
+    // 翻訳を差し替えると LanguageChange が飛び、表示中の UI が訳し直される。
+    i18n::install(QStringLiteral("ja"));
+    QCoreApplication::sendPostedEvents(&window, QEvent::LanguageChange);
+    QCOMPARE(window.windowTitle(), QStringLiteral("三体問題シミュレーション"));
+
+    i18n::install(QStringLiteral("en"));
+    QCoreApplication::sendPostedEvents(&window, QEvent::LanguageChange);
+    QCOMPARE(window.windowTitle(), english);
 }
 
 QTEST_MAIN(TestSimulation)

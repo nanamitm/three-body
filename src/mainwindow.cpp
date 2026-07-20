@@ -1,14 +1,17 @@
 #include "mainwindow.h"
 
+#include "i18n.h"
 #include "simulationview.h"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QEvent>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -24,8 +27,6 @@ constexpr int kFrameIntervalMs = 16;
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
-    setWindowTitle(tr("三体問題シミュレーション"));
-
     m_view = new SimulationView(&m_sim, this);
     connect(m_view, &SimulationView::simulationEdited, this, &MainWindow::updateReadout);
     connect(m_view, &SimulationView::editingChanged, this,
@@ -49,6 +50,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     auto *resetShortcut = new QShortcut(QKeySequence(Qt::Key_R), this);
     connect(resetShortcut, &QShortcut::activated, this, &MainWindow::resetSimulation);
 
+    retranslateUi();
     resize(1180, 780);
     QTimer::singleShot(0, this, [this] { m_view->fitToContents(); });
     updateReadout();
@@ -62,19 +64,25 @@ QWidget *MainWindow::buildControlPanel()
     v->setContentsMargins(14, 14, 14, 14);
     v->setSpacing(10);
 
+    // 表示文字列は retranslateUi() でまとめて設定する。ここでは並びと
+    // 中身（データ）だけを決める。
+    m_presetLabel = new QLabel(panel);
     m_presetBox = new QComboBox(panel);
-    m_presetBox->addItem(tr("8 の字解（周期解）"), int(Simulation::Preset::Figure8));
-    m_presetBox->addItem(tr("ラグランジュ正三角形"), int(Simulation::Preset::Lagrange));
-    m_presetBox->addItem(tr("ピタゴラス三体問題"), int(Simulation::Preset::Pythagorean));
-    m_presetBox->addItem(tr("連星 + 外側の第三天体"), int(Simulation::Preset::Hierarchical));
-    m_presetBox->addItem(tr("中心星 + リング（N 体）"), int(Simulation::Preset::Ring));
-    m_presetBox->addItem(tr("ランダム初期条件（N 体）"), int(Simulation::Preset::Random));
+    for (int i = 0; i < 6; ++i)
+        m_presetBox->addItem(QString());
+    m_presetBox->setItemData(0, int(Simulation::Preset::Figure8));
+    m_presetBox->setItemData(1, int(Simulation::Preset::Lagrange));
+    m_presetBox->setItemData(2, int(Simulation::Preset::Pythagorean));
+    m_presetBox->setItemData(3, int(Simulation::Preset::Hierarchical));
+    m_presetBox->setItemData(4, int(Simulation::Preset::Ring));
+    m_presetBox->setItemData(5, int(Simulation::Preset::Random));
     connect(m_presetBox, &QComboBox::currentIndexChanged, this, &MainWindow::onPresetChanged);
-    v->addWidget(new QLabel(tr("初期条件"), panel));
+    v->addWidget(m_presetLabel);
     v->addWidget(m_presetBox);
 
     auto *countRow = new QHBoxLayout;
-    countRow->addWidget(new QLabel(tr("天体数"), panel));
+    m_countLabel = new QLabel(panel);
+    countRow->addWidget(m_countLabel);
     m_countSpin = new QSpinBox(panel);
     m_countSpin->setRange(2, 200);
     m_countSpin->setValue(m_sim.requestedBodyCount());
@@ -90,70 +98,85 @@ QWidget *MainWindow::buildControlPanel()
     countRow->addWidget(m_countSpin, 1);
     v->addLayout(countRow);
 
+    m_integratorLabel = new QLabel(panel);
     m_integratorBox = new QComboBox(panel);
-    m_integratorBox->addItem(tr("Yoshida 4 次（シンプレクティック）"),
-                             int(Simulation::Integrator::Yoshida4));
-    m_integratorBox->addItem(tr("Velocity Verlet（シンプレクティック）"),
-                             int(Simulation::Integrator::VelocityVerlet));
-    m_integratorBox->addItem(tr("ルンゲ＝クッタ 4 次"), int(Simulation::Integrator::RK4));
+    for (int i = 0; i < 3; ++i)
+        m_integratorBox->addItem(QString());
+    m_integratorBox->setItemData(0, int(Simulation::Integrator::Yoshida4));
+    m_integratorBox->setItemData(1, int(Simulation::Integrator::VelocityVerlet));
+    m_integratorBox->setItemData(2, int(Simulation::Integrator::RK4));
     connect(m_integratorBox, &QComboBox::currentIndexChanged, this, [this](int index) {
         m_sim.setIntegrator(
             static_cast<Simulation::Integrator>(m_integratorBox->itemData(index).toInt()));
     });
-    v->addWidget(new QLabel(tr("積分器"), panel));
+    v->addWidget(m_integratorLabel);
     v->addWidget(m_integratorBox);
 
+    m_languageLabel = new QLabel(panel);
+    m_languageBox = new QComboBox(panel);
+    m_languageBox->addItem(QString(), QString::fromLatin1(i18n::kSystemLanguage));
+    for (const QString &code : i18n::supportedLanguages())
+        m_languageBox->addItem(i18n::nativeName(code), code);
+    const int current = m_languageBox->findData(i18n::requestedLanguage());
+    m_languageBox->setCurrentIndex(current >= 0 ? current : 0);
+    connect(m_languageBox, &QComboBox::currentIndexChanged, this, [this](int index) {
+        const QString code = m_languageBox->itemData(index).toString();
+        i18n::install(code);
+        // 言語は次回起動時も引き継ぐ。
+        QSettings().setValue(QStringLiteral("language"), code);
+        // 翻訳の入れ替えで LanguageChange が飛び、retranslateUi() が呼ばれる。
+    });
+    v->addWidget(m_languageLabel);
+    v->addWidget(m_languageBox);
+
     auto *buttons = new QHBoxLayout;
-    m_playButton = new QPushButton(tr("一時停止"), panel);
+    m_playButton = new QPushButton(panel);
     connect(m_playButton, &QPushButton::clicked, this, &MainWindow::togglePlay);
-    auto *resetButton = new QPushButton(tr("リセット"), panel);
-    connect(resetButton, &QPushButton::clicked, this, &MainWindow::resetSimulation);
+    m_resetButton = new QPushButton(panel);
+    connect(m_resetButton, &QPushButton::clicked, this, &MainWindow::resetSimulation);
     buttons->addWidget(m_playButton);
-    buttons->addWidget(resetButton);
+    buttons->addWidget(m_resetButton);
     v->addLayout(buttons);
 
-    auto *fitButton = new QPushButton(tr("表示を全体に合わせる"), panel);
-    connect(fitButton, &QPushButton::clicked, m_view, &SimulationView::fitToContents);
-    v->addWidget(fitButton);
+    m_fitButton = new QPushButton(panel);
+    connect(m_fitButton, &QPushButton::clicked, m_view, &SimulationView::fitToContents);
+    v->addWidget(m_fitButton);
 
-    auto *speedLabel = new QLabel(tr("再生速度: 1.00×"), panel);
+    m_speedLabel = new QLabel(panel);
     m_speedSlider = new QSlider(Qt::Horizontal, panel);
     m_speedSlider->setRange(-200, 200); // 対数スケール: 10^(x/100)
     m_speedSlider->setValue(0);
-    connect(m_speedSlider, &QSlider::valueChanged, this, [speedLabel](int value) {
-        speedLabel->setText(tr("再生速度: %1×")
-                                .arg(std::pow(10.0, value / 100.0), 0, 'f', 2));
-    });
-    v->addWidget(speedLabel);
+    connect(m_speedSlider, &QSlider::valueChanged, this, [this] { updateSpeedLabel(); });
+    v->addWidget(m_speedLabel);
     v->addWidget(m_speedSlider);
 
-    auto *trailLabel = new QLabel(tr("軌跡の長さ: 1500"), panel);
+    m_trailLabel = new QLabel(panel);
     m_trailSlider = new QSlider(Qt::Horizontal, panel);
     m_trailSlider->setRange(0, 5000);
     m_trailSlider->setValue(m_sim.trailLength());
-    connect(m_trailSlider, &QSlider::valueChanged, this, [this, trailLabel](int value) {
+    connect(m_trailSlider, &QSlider::valueChanged, this, [this](int value) {
         m_sim.setTrailLength(value);
-        trailLabel->setText(tr("軌跡の長さ: %1").arg(value));
+        updateTrailLabel();
     });
-    v->addWidget(trailLabel);
+    v->addWidget(m_trailLabel);
     v->addWidget(m_trailSlider);
 
-    m_trailCheck = new QCheckBox(tr("軌跡を表示"), panel);
+    m_trailCheck = new QCheckBox(panel);
     m_trailCheck->setChecked(true);
     connect(m_trailCheck, &QCheckBox::toggled, m_view, &SimulationView::setShowTrails);
     v->addWidget(m_trailCheck);
 
-    m_velocityCheck = new QCheckBox(tr("速度ベクトルを表示"), panel);
+    m_velocityCheck = new QCheckBox(panel);
     connect(m_velocityCheck, &QCheckBox::toggled, m_view, &SimulationView::setShowVelocities);
     v->addWidget(m_velocityCheck);
 
-    m_followCheck = new QCheckBox(tr("重心を画面中央に固定"), panel);
+    m_followCheck = new QCheckBox(panel);
     m_followCheck->setChecked(true);
     connect(m_followCheck, &QCheckBox::toggled, m_view, &SimulationView::setFollowCenterOfMass);
     v->addWidget(m_followCheck);
 
-    auto *infoBox = new QGroupBox(tr("状態量"), panel);
-    auto *infoLayout = new QVBoxLayout(infoBox);
+    m_readoutBox = new QGroupBox(panel);
+    auto *infoLayout = new QVBoxLayout(m_readoutBox);
     infoLayout->setContentsMargins(4, 4, 4, 4);
     m_readout = new QLabel;
     m_readout->setTextFormat(Qt::PlainText);
@@ -163,25 +186,82 @@ QWidget *MainWindow::buildControlPanel()
     mono.setPointSize(9);
     m_readout->setFont(mono);
     // 天体数が多いとリストが伸びるのでスクロールできるようにする。
-    auto *scroll = new QScrollArea(infoBox);
+    auto *scroll = new QScrollArea(m_readoutBox);
     scroll->setWidget(m_readout);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     infoLayout->addWidget(scroll);
-    v->addWidget(infoBox, 1);
-    auto *help = new QLabel(tr("視点: ホイールで拡大縮小、背景ドラッグで移動\n"
-                               "　　　背景ダブルクリックで表示リセット\n"
-                               "編集: 天体をドラッグして移動\n"
-                               "　　　Shift + ドラッグで速度を変更\n"
-                               "　　　Ctrl + ドラッグで天体を追加\n"
-                               "　　　右クリックで天体を削除\n"
-                               "Space = 再生・停止、R = リセット"),
-                            panel);
-    help->setWordWrap(true);
-    v->addWidget(help);
+    v->addWidget(m_readoutBox, 1);
+
+    m_helpLabel = new QLabel(panel);
+    m_helpLabel->setWordWrap(true);
+    v->addWidget(m_helpLabel);
 
     return panel;
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    if (event->type() == QEvent::LanguageChange)
+        retranslateUi();
+    QMainWindow::changeEvent(event);
+}
+
+void MainWindow::retranslateUi()
+{
+    setWindowTitle(tr("Three-Body Simulator"));
+
+    m_presetLabel->setText(tr("Initial conditions"));
+    m_presetBox->setItemText(0, tr("Figure eight (periodic)"));
+    m_presetBox->setItemText(1, tr("Lagrange triangle"));
+    m_presetBox->setItemText(2, tr("Pythagorean problem"));
+    m_presetBox->setItemText(3, tr("Binary + third body"));
+    m_presetBox->setItemText(4, tr("Central star + ring (N-body)"));
+    m_presetBox->setItemText(5, tr("Random (N-body)"));
+
+    m_countLabel->setText(tr("Bodies"));
+
+    m_integratorLabel->setText(tr("Integrator"));
+    m_integratorBox->setItemText(0, tr("Yoshida 4th order (symplectic)"));
+    m_integratorBox->setItemText(1, tr("Velocity Verlet (symplectic)"));
+    m_integratorBox->setItemText(2, tr("Runge-Kutta 4"));
+
+    m_languageLabel->setText(tr("Language"));
+    m_languageBox->setItemText(0, tr("System default"));
+
+    m_playButton->setText(m_running ? tr("Pause") : tr("Play"));
+    m_resetButton->setText(tr("Reset"));
+    m_fitButton->setText(tr("Fit view to contents"));
+
+    updateSpeedLabel();
+    updateTrailLabel();
+
+    m_trailCheck->setText(tr("Show trails"));
+    m_velocityCheck->setText(tr("Show velocity vectors"));
+    m_followCheck->setText(tr("Lock center of mass"));
+
+    m_readoutBox->setTitle(tr("State"));
+    m_helpLabel->setText(tr("View: wheel to zoom, drag the background to pan\n"
+                            "      double-click the background to reset the view\n"
+                            "Edit: drag a body to move it\n"
+                            "      Shift + drag to set its velocity\n"
+                            "      Ctrl + drag to add a body\n"
+                            "      right-click to delete a body\n"
+                            "Space = play/pause, R = reset"));
+
+    updateReadout();
+}
+
+void MainWindow::updateSpeedLabel()
+{
+    const double speed = std::pow(10.0, m_speedSlider->value() / 100.0);
+    m_speedLabel->setText(tr("Speed: %1×").arg(speed, 0, 'f', 2));
+}
+
+void MainWindow::updateTrailLabel()
+{
+    m_trailLabel->setText(tr("Trail length: %1").arg(m_trailSlider->value()));
 }
 
 void MainWindow::applyStartupOptions(std::optional<Simulation::Preset> preset,
@@ -224,7 +304,7 @@ void MainWindow::onTick()
 void MainWindow::togglePlay()
 {
     m_running = !m_running;
-    m_playButton->setText(m_running ? tr("一時停止") : tr("再生"));
+    m_playButton->setText(m_running ? tr("Pause") : tr("Play"));
 }
 
 void MainWindow::resetSimulation()
@@ -249,14 +329,16 @@ void MainWindow::updateReadout()
     const double e = m_sim.totalEnergy();
     const double drift = std::abs(e0) > 0.0 ? std::abs((e - e0) / e0) : 0.0;
 
+    // 等幅フォントで桁を揃えて表示する。訳文でも列がずれないよう、
+    // ラベル部分の幅を合わせておくこと。
     QString text;
-    text += tr("時刻 t      : %1\n").arg(m_sim.time(), 10, 'f', 3);
-    text += tr("天体数 N    : %1\n").arg(m_sim.bodyCount(), 10);
-    text += tr("運動 K      : %1\n").arg(m_sim.kineticEnergy(), 10, 'f', 4);
-    text += tr("位置 U      : %1\n").arg(m_sim.potentialEnergy(), 10, 'f', 4);
-    text += tr("全 E        : %1\n").arg(e, 10, 'f', 4);
-    text += tr("誤差 |ΔE/E0|: %1\n").arg(drift, 10, 'e', 2);
-    text += tr("角運動量 L  : %1\n\n").arg(m_sim.angularMomentum(), 10, 'f', 4);
+    text += tr("Time t       : %1\n").arg(m_sim.time(), 10, 'f', 3);
+    text += tr("Bodies N     : %1\n").arg(m_sim.bodyCount(), 10);
+    text += tr("Kinetic K    : %1\n").arg(m_sim.kineticEnergy(), 10, 'f', 4);
+    text += tr("Potential U  : %1\n").arg(m_sim.potentialEnergy(), 10, 'f', 4);
+    text += tr("Total E      : %1\n").arg(e, 10, 'f', 4);
+    text += tr("Error |ΔE/E₀|: %1\n").arg(drift, 10, 'e', 2);
+    text += tr("Angular L    : %1\n\n").arg(m_sim.angularMomentum(), 10, 'f', 4);
 
     // 天体が多いときに毎フレーム全件を整形すると重いので先頭だけ出す。
     constexpr int kMaxListed = 16;
@@ -269,7 +351,7 @@ void MainWindow::updateReadout()
         text += tr("   v=(%1, %2)\n").arg(b.vel.x(), 8, 'f', 3).arg(b.vel.y(), 8, 'f', 3);
     }
     if (bodies.size() > listed)
-        text += tr("… 他 %1 体\n").arg(bodies.size() - listed);
+        text += tr("… and %1 more\n").arg(bodies.size() - listed);
 
     m_readout->setText(text);
 }

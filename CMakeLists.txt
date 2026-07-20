@@ -35,14 +35,16 @@ add_library(three-body-core STATIC
     src/simulation.cpp
     src/simulationview.h
     src/simulationview.cpp
+    src/i18n.h
+    src/i18n.cpp
+    src/mainwindow.h
+    src/mainwindow.cpp
 )
 target_link_libraries(three-body-core PUBLIC Qt6::Widgets)
 target_include_directories(three-body-core PUBLIC src)
 
 qt_add_executable(three-body
     src/main.cpp
-    src/mainwindow.h
-    src/mainwindow.cpp
 )
 
 target_link_libraries(three-body PRIVATE three-body-core)
@@ -90,4 +92,25 @@ if(THREE_BODY_BUILD_TESTS)
     if(NOT WIN32 AND NOT APPLE)
         set_tests_properties(simulation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
+endif()
+
+# 翻訳。.ts から .qm を作り、:/i18n/ 以下に埋め込む。
+# .ts の更新は `cmake --build <dir> --target update_translations`。
+# 翻訳の切り替えもテストするので、テスト実行ファイルにも同じ .qm を埋め込む。
+# LinguistTools が無い環境でもビルドは通るようにする（その場合 UI は英語のみ）。
+find_package(Qt6 6.5 QUIET COMPONENTS LinguistTools)
+if(Qt6LinguistTools_FOUND)
+    set(translation_targets three-body)
+    if(TARGET tst_simulation)
+        list(APPEND translation_targets tst_simulation)
+    endif()
+    qt_add_translations(
+        TARGETS ${translation_targets}
+        TS_FILES i18n/three-body_ja.ts
+        RESOURCE_PREFIX "/i18n"
+        LUPDATE_OPTIONS -no-obsolete
+    )
+else()
+    message(WARNING "Qt LinguistTools not found: building without translations "
+                    "(the UI will be English only).")
 endif()

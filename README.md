@@ -10,8 +10,6 @@ the three-body problem in particular — and draws their trajectories in real ti
 
 ![Screenshot](docs/screenshot.png)
 
-> The application's user interface is in Japanese.
-
 ## Features
 
 - **N bodies** — the classic three-body solutions, plus anything up to 200 bodies.
@@ -25,6 +23,8 @@ the three-body problem in particular — and draws their trajectories in real ti
 - **Six presets** — from famous periodic solutions to chaotic scattering.
 - **Interactive view** — zoom with the wheel, pan by dragging, optionally lock the
   center of mass to the middle of the screen.
+- **English and Japanese UI** — follows the system locale by default and can be switched
+  while the application is running.
 
 ## Physics
 
@@ -106,10 +106,23 @@ edit, and the state at the moment you let go becomes the new baseline for `|ΔE/
 | `Space` | Play / pause |
 | `R` | Reset |
 
+## Language
+
+The UI ships in English and Japanese. On startup the application uses the language last
+picked in the **Language** selector; with no saved choice it follows the system locale and
+falls back to English for anything it has no translation for.
+
+`--lang` overrides the language for a single run without changing the saved preference:
+
+```bash
+three-body --lang ja
+three-body --lang system
+```
+
 ## Command line options
 
 ```
-three-body [--preset <name>] [--bodies <count>] [--integrator <name>]
+three-body [--preset <name>] [--bodies <count>] [--integrator <name>] [--lang <code>]
 ```
 
 ```bash
@@ -150,13 +163,31 @@ A `debug` preset is available as well.
 
 ### Tests
 
-Qt Test covers the conserved quantities, integrator accuracy and the mouse editing.
+Qt Test covers the conserved quantities, integrator accuracy, the mouse editing and the
+language switching.
 
 ```bash
 ctest --test-dir build/release --output-on-failure
 ```
 
 On machines without a display, `QT_QPA_PLATFORM=offscreen` is set automatically.
+
+### Translations
+
+Source strings are English; translations live in `i18n/*.ts` and are compiled to `.qm`
+and embedded into the binary at build time. After changing or adding a `tr()` string,
+refresh the `.ts` files:
+
+```bash
+cmake --build build/release --target update_translations
+```
+
+Then edit the translations (Qt Linguist, or any text editor — the format is XML) and
+rebuild. To add a language, list its `.ts` file in `qt_add_translations` in
+`CMakeLists.txt` and add the code to `i18n::supportedLanguages()` in `src/i18n.cpp`.
+
+If Qt's LinguistTools component is missing, the build still succeeds but the UI is
+English only.
 
 ### Packaging
 
@@ -178,16 +209,17 @@ cmake --install build/release --prefix dist
 │   ├── body.h              # Data for a single body
 │   ├── simulation.h/.cpp   # Forces, integrators, presets, conserved quantities
 │   ├── simulationview.h/.cpp  # Rendering, plus mouse control of the view and the bodies
-│   └── mainwindow.h/.cpp   # UI and the timer-driven frame update
+│   ├── mainwindow.h/.cpp   # UI and the timer-driven frame update
+│   └── i18n.h/.cpp         # Loading and switching translations
+├── i18n/                   # Translation sources (.ts)
 ├── resources/              # Icon (app.ico) and the Windows resource script
 ├── tools/make_icon.ps1     # Icon generator
 ├── tests/                  # Qt Test suite
 └── .github/workflows/      # Build & test CI for Windows and Linux
 ```
 
-The physics (`Simulation`) and the rendering (`SimulationView`) live in a static library,
-`three-body-core`, which both the application and the tests link against. `Simulation`
-itself has no GUI dependency.
+Everything except the entry point lives in a static library, `three-body-core`, which both
+the application and the tests link against. `Simulation` itself has no GUI dependency.
 
 ## Icon
 
