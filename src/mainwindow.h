@@ -9,6 +9,7 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 class QSlider;
+class QSpinBox;
 class QTimer;
 class SimulationView;
 
@@ -18,6 +19,10 @@ class MainWindow : public QMainWindow
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+
+    // 起動オプションを反映する。
+    void applyStartupOptions(std::optional<Simulation::Preset> preset,
+                             std::optional<int> bodyCount);
 
 private slots:
     void onTick();
@@ -34,6 +39,7 @@ private:
     QTimer *m_timer = nullptr;
 
     QComboBox *m_presetBox = nullptr;
+    QSpinBox *m_countSpin = nullptr;
     QPushButton *m_playButton = nullptr;
     QSlider *m_speedSlider = nullptr;
     QSlider *m_trailSlider = nullptr;

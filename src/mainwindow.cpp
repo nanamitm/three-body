@@ -8,10 +8,14 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSlider>
+#include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -60,10 +64,28 @@ QWidget *MainWindow::buildControlPanel()
     m_presetBox->addItem(tr("ラグランジュ正三角形"), int(Simulation::Preset::Lagrange));
     m_presetBox->addItem(tr("ピタゴラス三体問題"), int(Simulation::Preset::Pythagorean));
     m_presetBox->addItem(tr("連星 + 外側の第三天体"), int(Simulation::Preset::Hierarchical));
-    m_presetBox->addItem(tr("ランダム初期条件"), int(Simulation::Preset::Random));
+    m_presetBox->addItem(tr("中心星 + リング（N 体）"), int(Simulation::Preset::Ring));
+    m_presetBox->addItem(tr("ランダム初期条件（N 体）"), int(Simulation::Preset::Random));
     connect(m_presetBox, &QComboBox::currentIndexChanged, this, &MainWindow::onPresetChanged);
     v->addWidget(new QLabel(tr("初期条件"), panel));
     v->addWidget(m_presetBox);
+
+    auto *countRow = new QHBoxLayout;
+    countRow->addWidget(new QLabel(tr("天体数"), panel));
+    m_countSpin = new QSpinBox(panel);
+    m_countSpin->setRange(2, 200);
+    m_countSpin->setValue(m_sim.requestedBodyCount());
+    m_countSpin->setEnabled(Simulation::presetHasVariableCount(m_sim.preset()));
+    connect(m_countSpin, &QSpinBox::valueChanged, this, [this](int n) {
+        m_sim.setRequestedBodyCount(n);
+        if (Simulation::presetHasVariableCount(m_sim.preset())) {
+            m_sim.reset();
+            m_view->fitToContents();
+            updateReadout();
+        }
+    });
+    countRow->addWidget(m_countSpin, 1);
+    v->addLayout(countRow);
 
     auto *buttons = new QHBoxLayout;
     m_playButton = new QPushButton(tr("一時停止"), panel);
@@ -116,23 +138,47 @@ QWidget *MainWindow::buildControlPanel()
 
     auto *infoBox = new QGroupBox(tr("状態量"), panel);
     auto *infoLayout = new QVBoxLayout(infoBox);
-    m_readout = new QLabel(infoBox);
+    infoLayout->setContentsMargins(4, 4, 4, 4);
+    m_readout = new QLabel;
     m_readout->setTextFormat(Qt::PlainText);
     m_readout->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     QFont mono(QStringLiteral("Consolas"));
     mono.setStyleHint(QFont::Monospace);
     mono.setPointSize(9);
     m_readout->setFont(mono);
-    infoLayout->addWidget(m_readout);
-    v->addWidget(infoBox);
-
-    v->addStretch(1);
+    // 天体数が多いとリストが伸びるのでスクロールできるようにする。
+    auto *scroll = new QScrollArea(infoBox);
+    scroll->setWidget(m_readout);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    infoLayout->addWidget(scroll);
+    v->addWidget(infoBox, 1);
     v->addWidget(new QLabel(tr("操作: ホイールで拡大縮小 / ドラッグで移動\n"
                                "ダブルクリックで表示リセット\n"
                                "Space = 再生・停止、R = リセット"),
                             panel));
 
     return panel;
+}
+
+void MainWindow::applyStartupOptions(std::optional<Simulation::Preset> preset,
+                                     std::optional<int> bodyCount)
+{
+    if (bodyCount) {
+        m_sim.setRequestedBodyCount(*bodyCount);
+        QSignalBlocker blocker(m_countSpin);
+        m_countSpin->setValue(m_sim.requestedBodyCount());
+    }
+    if (preset) {
+        const int index = m_presetBox->findData(int(*preset));
+        if (index >= 0)
+            m_presetBox->setCurrentIndex(index); // onPresetChanged 経由で反映される
+    } else if (bodyCount && Simulation::presetHasVariableCount(m_sim.preset())) {
+        m_sim.reset();
+    }
+    m_view->fitToContents();
+    updateReadout();
 }
 
 void MainWindow::onTick()
@@ -163,33 +209,38 @@ void MainWindow::onPresetChanged(int index)
 {
     const auto preset = static_cast<Simulation::Preset>(m_presetBox->itemData(index).toInt());
     m_sim.setPreset(preset);
+    m_countSpin->setEnabled(Simulation::presetHasVariableCount(preset));
     m_view->fitToContents();
     updateReadout();
 }
 
 void MainWindow::updateReadout()
 {
-    const double e0 = m_sim.initialEnergy();
+    const double e0 = m_sim.referenceEnergy();
     const double e = m_sim.totalEnergy();
     const double drift = std::abs(e0) > 0.0 ? std::abs((e - e0) / e0) : 0.0;
 
     QString text;
     text += tr("時刻 t      : %1\n").arg(m_sim.time(), 10, 'f', 3);
+    text += tr("天体数 N    : %1\n").arg(m_sim.bodyCount(), 10);
     text += tr("運動 K      : %1\n").arg(m_sim.kineticEnergy(), 10, 'f', 4);
     text += tr("位置 U      : %1\n").arg(m_sim.potentialEnergy(), 10, 'f', 4);
     text += tr("全 E        : %1\n").arg(e, 10, 'f', 4);
     text += tr("誤差 |ΔE/E0|: %1\n").arg(drift, 10, 'e', 2);
     text += tr("角運動量 L  : %1\n\n").arg(m_sim.angularMomentum(), 10, 'f', 4);
 
-    for (const auto &b : m_sim.bodies()) {
+    // 天体が多いときに毎フレーム全件を整形すると重いので先頭だけ出す。
+    constexpr int kMaxListed = 16;
+    const auto &bodies = m_sim.bodies();
+    const int listed = std::min<int>(bodies.size(), kMaxListed);
+    for (int i = 0; i < listed; ++i) {
+        const auto &b = bodies[i];
         text += tr("%1  m=%2\n").arg(b.name).arg(b.mass, 0, 'f', 2);
-        text += tr("   r=(%1, %2)\n")
-                    .arg(b.pos.x(), 8, 'f', 3)
-                    .arg(b.pos.y(), 8, 'f', 3);
-        text += tr("   v=(%1, %2)\n")
-                    .arg(b.vel.x(), 8, 'f', 3)
-                    .arg(b.vel.y(), 8, 'f', 3);
+        text += tr("   r=(%1, %2)\n").arg(b.pos.x(), 8, 'f', 3).arg(b.pos.y(), 8, 'f', 3);
+        text += tr("   v=(%1, %2)\n").arg(b.vel.x(), 8, 'f', 3).arg(b.vel.y(), 8, 'f', 3);
     }
+    if (bodies.size() > listed)
+        text += tr("… 他 %1 体\n").arg(bodies.size() - listed);
 
     m_readout->setText(text);
 }

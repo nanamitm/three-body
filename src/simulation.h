@@ -2,19 +2,21 @@
 
 #include "body.h"
 
+#include <QStringList>
 #include <QVector>
-#include <array>
+#include <optional>
 
-// 三体問題の数値積分。単位は G = 1 の無次元系。
+// 重力多体系の数値積分。単位は G = 1 の無次元系。
 class Simulation
 {
 public:
     enum class Preset {
-        Figure8,     // Chenciner–Montgomery の 8 の字解
-        Lagrange,    // 正三角形（ラグランジュ）解
-        Pythagorean, // Burrau のピタゴラス三体問題（3-4-5）
-        Hierarchical, // 連星 + 外側を回る第三天体
-        Random,      // ランダム初期条件
+        Figure8,      // Chenciner–Montgomery の 8 の字解（3 体）
+        Lagrange,     // 正三角形（ラグランジュ）解（3 体）
+        Pythagorean,  // Burrau のピタゴラス三体問題（3 体）
+        Hierarchical, // 連星 + 外側を回る第三天体（3 体）
+        Ring,         // 中心星 + 円軌道のリング（N 体）
+        Random,       // ランダム初期条件（N 体）
     };
 
     Simulation();
@@ -23,16 +25,27 @@ public:
     Preset preset() const { return m_preset; }
     void reset() { setPreset(m_preset); }
 
-    // dt だけ時間を進める。近接遭遇時は内部で自動的に細かく刻む。
+    // コマンドラインや設定で使う安定した識別子（表示名とは別）。
+    static QString presetKey(Preset preset);
+    static QStringList presetKeys();
+    static std::optional<Preset> presetFromKey(const QString &key);
+
+    // Ring / Random で生成する天体数。他のプリセットでは無視される。
+    void setRequestedBodyCount(int n);
+    int requestedBodyCount() const { return m_requestedCount; }
+    static bool presetHasVariableCount(Preset preset);
+
+    // dt だけ時間を進める。1 フレーム内は刻み幅を一定に保つ（シンプレクティック性のため）。
     void advance(double dt);
 
     const QVector<Body> &bodies() const { return m_bodies; }
+    int bodyCount() const { return m_bodies.size(); }
     double time() const { return m_time; }
 
     double kineticEnergy() const;
     double potentialEnergy() const;
     double totalEnergy() const { return kineticEnergy() + potentialEnergy(); }
-    double initialEnergy() const { return m_initialEnergy; }
+    double referenceEnergy() const { return m_referenceEnergy; }
     double angularMomentum() const;
     QPointF centerOfMass() const;
 
@@ -47,17 +60,20 @@ public:
     void setSoftening(double eps) { m_softening = eps; }
 
 private:
-    using State = std::array<QPointF, 3>;
+    using State = QVector<QPointF>;
 
-    State accelerations(const State &pos) const;
-    void integrateRK4(double dt);
+    void accelerations(const State &pos, State &out) const;
+    void integrateRK4(double h);
     double stableStep() const;
     void appendTrailPoints();
+    void normalizeToCenterOfMass();
+    void assignAppearance();
 
     QVector<Body> m_bodies;
     Preset m_preset = Preset::Figure8;
+    int m_requestedCount = 12;
     double m_time = 0.0;
-    double m_initialEnergy = 0.0;
+    double m_referenceEnergy = 0.0;
     double m_softening = 1.0e-3;
     int m_trailLength = 1500;
 };
