@@ -1,4 +1,7 @@
-<#
+﻿<#
+    このファイルは UTF-8 (BOM 付き) で保存すること。BOM がないと Windows PowerShell 5.1 が
+    CP932 として読み、日本語コメントが化けて構文エラーになる。
+
 .SYNOPSIS
     Windows でビルドして起動する。
 
@@ -58,9 +61,11 @@ if ($QtDir -like "*mingw*") {
 $env:PATH = ($toolPaths | Where-Object { Test-Path $_ }) -join ";" | ForEach-Object { "$_;$env:PATH" }
 
 $buildDir = Join-Path $root "build\$($BuildType.ToLower())"
+# -D... は必ず全体を引用符で囲む。囲まないと PowerShell はトークン全体を
+# パラメータ名とみなし、中の $BuildType が展開されないまま cmake に渡る。
 cmake -S $root -B $buildDir -G Ninja `
-    -DCMAKE_BUILD_TYPE=$BuildType `
-    -DCMAKE_PREFIX_PATH="$($QtDir -replace '\\', '/')"
+    "-DCMAKE_BUILD_TYPE=$BuildType" `
+    "-DCMAKE_PREFIX_PATH=$($QtDir -replace '\\', '/')"
 if ($LASTEXITCODE -ne 0) { throw "cmake の構成に失敗しました。" }
 
 cmake --build $buildDir

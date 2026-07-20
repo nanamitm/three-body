@@ -1,4 +1,7 @@
-<#
+﻿<#
+    このファイルは UTF-8 (BOM 付き) で保存すること。BOM がないと Windows PowerShell 5.1 が
+    CP932 として読み、日本語コメントが化けて構文エラーになる。
+
 .SYNOPSIS
     アプリアイコン (resources/app.ico) を生成する。
 
