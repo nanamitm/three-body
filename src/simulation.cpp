@@ -38,6 +38,38 @@ Simulation::Simulation()
     setPreset(Preset::Figure8);
 }
 
+void Simulation::setIntegrator(Integrator integrator)
+{
+    m_integrator = integrator;
+    invalidateAcceleration();
+}
+
+QString Simulation::integratorKey(Integrator integrator)
+{
+    switch (integrator) {
+    case Integrator::RK4:            return QStringLiteral("rk4");
+    case Integrator::VelocityVerlet: return QStringLiteral("verlet");
+    case Integrator::Yoshida4:       return QStringLiteral("yoshida4");
+    }
+    return QStringLiteral("yoshida4");
+}
+
+QStringList Simulation::integratorKeys()
+{
+    return {QStringLiteral("rk4"), QStringLiteral("verlet"), QStringLiteral("yoshida4")};
+}
+
+std::optional<Simulation::Integrator> Simulation::integratorFromKey(const QString &key)
+{
+    const QString k = key.trimmed().toLower();
+    for (const auto integrator :
+         {Integrator::RK4, Integrator::VelocityVerlet, Integrator::Yoshida4}) {
+        if (integratorKey(integrator) == k)
+            return integrator;
+    }
+    return std::nullopt;
+}
+
 QString Simulation::presetKey(Preset preset)
 {
     switch (preset) {
@@ -219,6 +251,7 @@ void Simulation::normalizeToCenterOfMass()
         b.trail.clear();
         b.trail.append(b.pos);
     }
+    invalidateAcceleration();
 }
 
 void Simulation::accelerations(const State &pos, State &out) const
@@ -238,6 +271,72 @@ void Simulation::accelerations(const State &pos, State &out) const
             out[i] += d * (m_bodies[j].mass * invR3);
             out[j] -= d * (m_bodies[i].mass * invR3);
         }
+    }
+}
+
+void Simulation::ensureAcceleration()
+{
+    if (m_accValid && m_acc.size() == m_bodies.size())
+        return;
+    State pos(m_bodies.size());
+    for (int i = 0; i < m_bodies.size(); ++i)
+        pos[i] = m_bodies[i].pos;
+    accelerations(pos, m_acc);
+    m_accValid = true;
+}
+
+// v += a * factor（a はキャッシュ済みの現在位置での加速度）
+void Simulation::kick(double factor)
+{
+    ensureAcceleration();
+    for (int i = 0; i < m_bodies.size(); ++i)
+        m_bodies[i].vel += m_acc[i] * factor;
+}
+
+// x += v * factor。位置が動くので加速度キャッシュは無効になる。
+void Simulation::drift(double factor)
+{
+    for (auto &b : m_bodies)
+        b.pos += b.vel * factor;
+    invalidateAcceleration();
+}
+
+void Simulation::integrate(double h)
+{
+    switch (m_integrator) {
+    case Integrator::RK4:
+        integrateRK4(h);
+        break;
+    case Integrator::VelocityVerlet:
+        integrateVerlet(h);
+        break;
+    case Integrator::Yoshida4:
+        integrateYoshida4(h);
+        break;
+    }
+}
+
+// kick-drift-kick 形式の leapfrog。2 次精度でシンプレクティック。
+void Simulation::integrateVerlet(double h)
+{
+    kick(h / 2.0);
+    drift(h);
+    kick(h / 2.0);
+}
+
+// 吉田の合成法。leapfrog を 3 つ重ねて 4 次精度にする。
+void Simulation::integrateYoshida4(double h)
+{
+    static const double cbrt2 = std::cbrt(2.0);
+    static const double w1 = 1.0 / (2.0 - cbrt2);
+    static const double w0 = -cbrt2 / (2.0 - cbrt2);
+    static const double c[4] = {w1 / 2.0, (w0 + w1) / 2.0, (w0 + w1) / 2.0, w1 / 2.0};
+    static const double d[3] = {w1, w0, w1};
+
+    for (int k = 0; k < 4; ++k) {
+        drift(c[k] * h);
+        if (k < 3)
+            kick(d[k] * h);
     }
 }
 
@@ -278,6 +377,7 @@ void Simulation::integrateRK4(double h)
         m_bodies[i].pos = p0[i] + (v0[i] + (v2[i] + v3[i]) * 2.0 + v4[i]) * (h / 6.0);
         m_bodies[i].vel = v0[i] + (a1[i] + (a2[i] + a3[i]) * 2.0 + a4[i]) * (h / 6.0);
     }
+    invalidateAcceleration();
 }
 
 double Simulation::stableStep() const
@@ -306,9 +406,17 @@ double Simulation::stableStep() const
         maxAcc = std::max(maxAcc, norm(a));
 
     // 「最接近距離の何分の一かを移動する時間」を刻み幅の上限にする。
+    // 係数は積分器の次数と安定性に合わせる（leapfrog 系は近接遭遇に弱い）。
+    double safety = 0.01;
+    switch (m_integrator) {
+    case Integrator::RK4:            safety = 0.01;  break;
+    case Integrator::Yoshida4:       safety = 0.01;  break;
+    case Integrator::VelocityVerlet: safety = 0.004; break;
+    }
+
     const double dtVel = minDist / maxSpeed;
     const double dtAcc = std::sqrt(minDist / maxAcc);
-    return 0.02 * std::min(dtVel, dtAcc);
+    return safety * std::min(dtVel, dtAcc);
 }
 
 void Simulation::advance(double dt)
@@ -316,14 +424,27 @@ void Simulation::advance(double dt)
     if (dt <= 0.0 || m_bodies.isEmpty())
         return;
 
+    // 刻み幅はブロック単位で見直す。ブロック内は一定なのでシンプレクティック法の
+    // 性質をほぼ保ちつつ、フレームの途中で始まる急接近にも追随できる。
     constexpr int kMaxSubSteps = 20000;
-    const double target = stableStep();
-    int steps = std::clamp(static_cast<int>(std::ceil(dt / target)), 1, kMaxSubSteps);
-    const double h = dt / steps;
+    constexpr int kStepsPerBlock = 16;
 
-    for (int i = 0; i < steps; ++i)
-        integrateRK4(h);
-    m_time += dt;
+    double remaining = dt;
+    int used = 0;
+    while (remaining > 0.0 && used < kMaxSubSteps) {
+        const double h = std::min(stableStep(), remaining);
+        if (!(h > 0.0))
+            break;
+        const int steps = std::clamp(static_cast<int>(std::ceil(remaining / h)),
+                                     1, std::min(kStepsPerBlock, kMaxSubSteps - used));
+        for (int i = 0; i < steps; ++i)
+            integrate(h);
+        const double advanced = h * steps;
+        remaining -= advanced;
+        m_time += advanced;
+        used += steps;
+    }
+    // ステップ上限に達した場合、残りは進めない（見た目はスローモーションになる）。
 
     appendTrailPoints();
 }

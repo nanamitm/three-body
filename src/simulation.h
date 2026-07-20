@@ -19,7 +19,21 @@ public:
         Random,       // ランダム初期条件（N 体）
     };
 
+    // 時間積分の方式。Verlet と Yoshida4 はシンプレクティックで、
+    // 刻み幅が一定なら長時間でもエネルギーが系統的にはずれない。
+    enum class Integrator {
+        RK4,            // 4 次ルンゲ＝クッタ（非シンプレクティック）
+        VelocityVerlet, // 2 次シンプレクティック（leapfrog）
+        Yoshida4,       // 4 次シンプレクティック（吉田の合成法）
+    };
+
     Simulation();
+
+    void setIntegrator(Integrator integrator);
+    Integrator integrator() const { return m_integrator; }
+    static QString integratorKey(Integrator integrator);
+    static QStringList integratorKeys();
+    static std::optional<Integrator> integratorFromKey(const QString &key);
 
     void setPreset(Preset preset);
     Preset preset() const { return m_preset; }
@@ -63,7 +77,14 @@ private:
     using State = QVector<QPointF>;
 
     void accelerations(const State &pos, State &out) const;
+    void integrate(double h);
     void integrateRK4(double h);
+    void integrateVerlet(double h);
+    void integrateYoshida4(double h);
+    void kick(double factor);
+    void drift(double factor);
+    void ensureAcceleration();
+    void invalidateAcceleration() { m_accValid = false; }
     double stableStep() const;
     void appendTrailPoints();
     void normalizeToCenterOfMass();
@@ -71,6 +92,12 @@ private:
 
     QVector<Body> m_bodies;
     Preset m_preset = Preset::Figure8;
+    Integrator m_integrator = Integrator::Yoshida4;
+
+    // leapfrog 系で 1 ステップあたりの加速度評価を 1 回に抑えるためのキャッシュ。
+    State m_acc;
+    bool m_accValid = false;
+
     int m_requestedCount = 12;
     double m_time = 0.0;
     double m_referenceEnergy = 0.0;

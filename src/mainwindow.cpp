@@ -87,6 +87,19 @@ QWidget *MainWindow::buildControlPanel()
     countRow->addWidget(m_countSpin, 1);
     v->addLayout(countRow);
 
+    m_integratorBox = new QComboBox(panel);
+    m_integratorBox->addItem(tr("Yoshida 4 次（シンプレクティック）"),
+                             int(Simulation::Integrator::Yoshida4));
+    m_integratorBox->addItem(tr("Velocity Verlet（シンプレクティック）"),
+                             int(Simulation::Integrator::VelocityVerlet));
+    m_integratorBox->addItem(tr("ルンゲ＝クッタ 4 次"), int(Simulation::Integrator::RK4));
+    connect(m_integratorBox, &QComboBox::currentIndexChanged, this, [this](int index) {
+        m_sim.setIntegrator(
+            static_cast<Simulation::Integrator>(m_integratorBox->itemData(index).toInt()));
+    });
+    v->addWidget(new QLabel(tr("積分器"), panel));
+    v->addWidget(m_integratorBox);
+
     auto *buttons = new QHBoxLayout;
     m_playButton = new QPushButton(tr("一時停止"), panel);
     connect(m_playButton, &QPushButton::clicked, this, &MainWindow::togglePlay);
@@ -163,8 +176,15 @@ QWidget *MainWindow::buildControlPanel()
 }
 
 void MainWindow::applyStartupOptions(std::optional<Simulation::Preset> preset,
-                                     std::optional<int> bodyCount)
+                                     std::optional<int> bodyCount,
+                                     std::optional<Simulation::Integrator> integrator)
 {
+    if (integrator) {
+        const int index = m_integratorBox->findData(int(*integrator));
+        if (index >= 0)
+            m_integratorBox->setCurrentIndex(index);
+        m_sim.setIntegrator(*integrator);
+    }
     if (bodyCount) {
         m_sim.setRequestedBodyCount(*bodyCount);
         QSignalBlocker blocker(m_countSpin);

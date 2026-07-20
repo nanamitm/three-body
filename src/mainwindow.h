@@ -22,7 +22,8 @@ public:
 
     // 起動オプションを反映する。
     void applyStartupOptions(std::optional<Simulation::Preset> preset,
-                             std::optional<int> bodyCount);
+                             std::optional<int> bodyCount,
+                             std::optional<Simulation::Integrator> integrator);
 
 private slots:
     void onTick();
@@ -39,6 +40,7 @@ private:
     QTimer *m_timer = nullptr;
 
     QComboBox *m_presetBox = nullptr;
+    QComboBox *m_integratorBox = nullptr;
     QSpinBox *m_countSpin = nullptr;
     QPushButton *m_playButton = nullptr;
     QSlider *m_speedSlider = nullptr;

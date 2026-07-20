@@ -26,8 +26,14 @@ int main(int argc, char *argv[])
         {QStringLiteral("n"), QStringLiteral("bodies")},
         QCoreApplication::translate("main", "天体数（ring / random のみ有効）"),
         QStringLiteral("count"));
+    QCommandLineOption integratorOption(
+        {QStringLiteral("i"), QStringLiteral("integrator")},
+        QCoreApplication::translate("main", "積分器 (%1)")
+            .arg(Simulation::integratorKeys().join(QStringLiteral(", "))),
+        QStringLiteral("name"));
     parser.addOption(presetOption);
     parser.addOption(countOption);
+    parser.addOption(integratorOption);
     parser.process(app);
 
     std::optional<Simulation::Preset> preset;
@@ -50,8 +56,17 @@ int main(int argc, char *argv[])
         bodyCount = n;
     }
 
+    std::optional<Simulation::Integrator> integrator;
+    if (parser.isSet(integratorOption)) {
+        integrator = Simulation::integratorFromKey(parser.value(integratorOption));
+        if (!integrator) {
+            qWarning("unknown integrator: %s", qPrintable(parser.value(integratorOption)));
+            return 1;
+        }
+    }
+
     MainWindow window;
-    window.applyStartupOptions(preset, bodyCount);
+    window.applyStartupOptions(preset, bodyCount, integrator);
     window.show();
 
     return app.exec();
