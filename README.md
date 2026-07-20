@@ -1,5 +1,7 @@
 # three-body
 
+<img src="docs/icon.png" width="112" align="right" alt="アプリアイコン">
+
 [![build](https://github.com/nanamitm/three-body/actions/workflows/build.yml/badge.svg)](https://github.com/nanamitm/three-body/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -168,12 +170,27 @@ cmake --install build/release --prefix dist
 │   ├── simulation.h/.cpp   # 重力計算・積分器・プリセット・保存量
 │   ├── simulationview.h/.cpp  # 描画とマウス操作（視点・初期条件の編集）
 │   └── mainwindow.h/.cpp   # UI とタイマー駆動のフレーム更新
+├── resources/              # アイコン (app.ico) と Windows リソース定義
+├── tools/make_icon.ps1     # アイコンの生成スクリプト
 ├── tests/                  # Qt Test による自動テスト
 └── .github/workflows/      # Windows / Linux のビルド & テスト CI
 ```
 
 物理（`Simulation`）と描画（`SimulationView`）は `three-body-core` という静的ライブラリにまとまっており、
 アプリ本体とテストの両方がこれをリンクする。`Simulation` 自体は GUI に依存しない。
+
+## アイコン
+
+`resources/app.ico` はコード（`tools/make_icon.ps1`）から生成している。
+8 の字解のモチーフ — Gerono のレムニスケート `x = cos t, y = sin(2t)/2` の軌道と 3 天体 — を
+16〜256 px の 6 解像度で描き、1 つの ICO にまとめたもの。作り直すには:
+
+```powershell
+pwsh tools/make_icon.ps1
+```
+
+Windows では exe のアイコン（`resources/app.rc`）に、全プラットフォームで
+ウィンドウアイコン（Qt リソース経由）に使われる。
 
 ## ライセンス
 

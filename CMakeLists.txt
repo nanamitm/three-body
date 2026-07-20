@@ -47,6 +47,16 @@ qt_add_executable(three-body
 
 target_link_libraries(three-body PRIVATE three-body-core)
 
+# アイコン。ウィンドウ用に Qt リソースへ埋め込み、Windows では exe にも付ける。
+qt_add_resources(three-body "appicon"
+    PREFIX "/"
+    BASE resources
+    FILES resources/app.ico
+)
+if(WIN32)
+    target_sources(three-body PRIVATE resources/app.rc)
+endif()
+
 set_target_properties(three-body PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON

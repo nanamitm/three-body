@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 
 int main(int argc, char *argv[])
 {
@@ -10,6 +11,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("ThreeBody"));
     app.setApplicationVersion(QStringLiteral("0.1.0"));
     app.setStyle(QStringLiteral("Fusion"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/app.ico")));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(

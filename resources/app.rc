@@ -1,0 +1,4 @@
+// Windows executable icon. The lowest icon ID is what Explorer shows.
+#define IDI_APP_ICON 1
+
+IDI_APP_ICON ICON "app.ico"
