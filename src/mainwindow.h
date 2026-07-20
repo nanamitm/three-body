@@ -51,5 +51,6 @@ private:
     QLabel *m_readout = nullptr;
 
     bool m_running = true;
+    bool m_editingPause = false; // マウス編集中は時間を止める
     int m_frameCounter = 0;
 };

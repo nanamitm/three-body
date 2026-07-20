@@ -16,28 +16,36 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+option(THREE_BODY_BUILD_TESTS "Build the test suite" ON)
+
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 
 qt_standard_project_setup()
 
-qt_add_executable(three-body
-    src/main.cpp
+if(MSVC)
+    add_compile_options(/W4 /permissive-)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# 物理と描画。テストからも使うので静的ライブラリに分けている。
+add_library(three-body-core STATIC
     src/body.h
     src/simulation.h
     src/simulation.cpp
     src/simulationview.h
     src/simulationview.cpp
+)
+target_link_libraries(three-body-core PUBLIC Qt6::Widgets)
+target_include_directories(three-body-core PUBLIC src)
+
+qt_add_executable(three-body
+    src/main.cpp
     src/mainwindow.h
     src/mainwindow.cpp
 )
 
-target_link_libraries(three-body PRIVATE Qt6::Widgets)
-
-if(MSVC)
-    target_compile_options(three-body PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(three-body PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+target_link_libraries(three-body PRIVATE three-body-core)
 
 set_target_properties(three-body PROPERTIES
     WIN32_EXECUTABLE ON
@@ -57,3 +65,19 @@ qt_generate_deploy_app_script(
     NO_UNSUPPORTED_PLATFORM_ERROR
 )
 install(SCRIPT ${deploy_script})
+
+if(THREE_BODY_BUILD_TESTS)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    enable_testing()
+
+    # Qt のエントリポイントラッパを挟むと Windows で標準出力が届かないので、
+    # テストは素の add_executable で作る。
+    add_executable(tst_simulation tests/tst_simulation.cpp)
+    target_link_libraries(tst_simulation PRIVATE three-body-core Qt6::Test)
+
+    add_test(NAME simulation COMMAND tst_simulation)
+    # ヘッドレスな CI でも GUI テストを動かせるようにする。
+    if(NOT WIN32 AND NOT APPLE)
+        set_tests_properties(simulation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
+endif()

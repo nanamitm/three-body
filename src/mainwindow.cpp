@@ -27,6 +27,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     setWindowTitle(tr("三体問題シミュレーション"));
 
     m_view = new SimulationView(&m_sim, this);
+    connect(m_view, &SimulationView::simulationEdited, this, &MainWindow::updateReadout);
+    connect(m_view, &SimulationView::editingChanged, this,
+            [this](bool editing) { m_editingPause = editing; });
 
     auto *central = new QWidget(this);
     auto *layout = new QHBoxLayout(central);
@@ -167,10 +170,16 @@ QWidget *MainWindow::buildControlPanel()
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     infoLayout->addWidget(scroll);
     v->addWidget(infoBox, 1);
-    v->addWidget(new QLabel(tr("操作: ホイールで拡大縮小 / ドラッグで移動\n"
-                               "ダブルクリックで表示リセット\n"
+    auto *help = new QLabel(tr("視点: ホイールで拡大縮小、背景ドラッグで移動\n"
+                               "　　　背景ダブルクリックで表示リセット\n"
+                               "編集: 天体をドラッグして移動\n"
+                               "　　　Shift + ドラッグで速度を変更\n"
+                               "　　　Ctrl + ドラッグで天体を追加\n"
+                               "　　　右クリックで天体を削除\n"
                                "Space = 再生・停止、R = リセット"),
-                            panel));
+                            panel);
+    help->setWordWrap(true);
+    v->addWidget(help);
 
     return panel;
 }
@@ -203,7 +212,7 @@ void MainWindow::applyStartupOptions(std::optional<Simulation::Preset> preset,
 
 void MainWindow::onTick()
 {
-    if (m_running) {
+    if (m_running && !m_editingPause) {
         const double speed = std::pow(10.0, m_speedSlider->value() / 100.0);
         m_sim.advance(kFrameIntervalMs / 1000.0 * speed);
     }

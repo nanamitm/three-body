@@ -68,11 +68,30 @@ d²rᵢ/dt² = Σ_{j≠i} m_j (r_j − r_i) / (|r_j − r_i|² + ε²)^{3/2}
 
 ## 操作
 
+### 視点
+
 | 操作 | 動作 |
 | --- | --- |
 | ホイール | 拡大縮小 |
-| ドラッグ | 平行移動 |
-| ダブルクリック | 表示リセット |
+| 背景をドラッグ | 平行移動 |
+| 背景をダブルクリック | 表示リセット |
+
+### 初期条件の編集
+
+シミュレーション中でもマウスで直接いじれる。編集中は自動的に時間が止まり、
+手を離した時点の状態が `|ΔE/E₀|` の新しい基準になる。
+
+| 操作 | 動作 |
+| --- | --- |
+| 天体をドラッグ | 位置を変更 |
+| `Shift` + ドラッグ | 速度を変更（引っ張った長さがそのまま速度） |
+| `Ctrl` + ドラッグ | 天体を追加し、そのまま初速を与える |
+| 天体を右クリック | 削除 |
+
+### キーボード
+
+| キー | 動作 |
+| --- | --- |
 | `Space` | 再生 / 一時停止 |
 | `R` | リセット |
 
@@ -118,6 +137,16 @@ cmake --build --preset release
 
 `debug` プリセットも用意している。
 
+### テスト
+
+保存量・積分器の精度・マウス編集を Qt Test で検証している。
+
+```bash
+ctest --test-dir build/release --output-on-failure
+```
+
+GUI を持たない環境では `QT_QPA_PLATFORM=offscreen` が自動で設定される。
+
 ### 配布用にまとめる
 
 Qt のランタイム一式を同梱した形で出力する:
@@ -130,19 +159,21 @@ cmake --install build/release --prefix dist
 
 ```
 .
-├── CMakeLists.txt          # ビルド定義（Qt6::Widgets / AUTOMOC / deploy）
+├── CMakeLists.txt          # ビルド定義（Qt6::Widgets / AUTOMOC / deploy / test）
 ├── CMakePresets.json       # release・debug プリセット
 ├── run.ps1                 # Windows 用のビルド & 起動スクリプト
 ├── src/
-│   ├── main.cpp            # エントリポイント
+│   ├── main.cpp            # エントリポイントとコマンドライン解析
 │   ├── body.h              # 天体 1 個のデータ
-│   ├── simulation.h/.cpp   # 重力計算・RK4 積分・プリセット・保存量
-│   ├── simulationview.h/.cpp  # 描画（軌跡・グロー・スケールバー）とズーム／パン
+│   ├── simulation.h/.cpp   # 重力計算・積分器・プリセット・保存量
+│   ├── simulationview.h/.cpp  # 描画とマウス操作（視点・初期条件の編集）
 │   └── mainwindow.h/.cpp   # UI とタイマー駆動のフレーム更新
-└── .github/workflows/      # Windows / Linux のビルド CI
+├── tests/                  # Qt Test による自動テスト
+└── .github/workflows/      # Windows / Linux のビルド & テスト CI
 ```
 
-物理（`Simulation`）と描画（`SimulationView`）は分離してあり、`Simulation` は Qt の GUI に依存しない。
+物理（`Simulation`）と描画（`SimulationView`）は `three-body-core` という静的ライブラリにまとまっており、
+アプリ本体とテストの両方がこれをリンクする。`Simulation` 自体は GUI に依存しない。
 
 ## ライセンス
 

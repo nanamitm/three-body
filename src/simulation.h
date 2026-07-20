@@ -54,6 +54,15 @@ public:
 
     const QVector<Body> &bodies() const { return m_bodies; }
     int bodyCount() const { return m_bodies.size(); }
+
+    // --- マウス編集用 ---
+    // 追加された天体の添字を返す。
+    int addBody(const QPointF &pos, const QPointF &vel, double mass);
+    void removeBody(int index);
+    void setBodyPosition(int index, const QPointF &pos);
+    void setBodyVelocity(int index, const QPointF &vel);
+    // 編集後に |ΔE/E₀| の基準を取り直す。
+    void rebaseEnergy() { m_referenceEnergy = totalEnergy(); }
     double time() const { return m_time; }
 
     double kineticEnergy() const;

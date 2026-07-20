@@ -212,6 +212,48 @@ void Simulation::setPreset(Preset preset)
     m_referenceEnergy = totalEnergy();
 }
 
+int Simulation::addBody(const QPointF &pos, const QPointF &vel, double mass)
+{
+    Body b;
+    b.pos = pos;
+    b.vel = vel;
+    b.mass = std::max(1.0e-6, mass);
+    b.trail.append(pos);
+    m_bodies.append(b);
+    assignAppearance();
+    invalidateAcceleration();
+    rebaseEnergy();
+    return m_bodies.size() - 1;
+}
+
+void Simulation::removeBody(int index)
+{
+    if (index < 0 || index >= m_bodies.size())
+        return;
+    m_bodies.remove(index);
+    assignAppearance();
+    invalidateAcceleration();
+    rebaseEnergy();
+}
+
+void Simulation::setBodyPosition(int index, const QPointF &pos)
+{
+    if (index < 0 || index >= m_bodies.size())
+        return;
+    m_bodies[index].pos = pos;
+    // つかんで動かした軌跡は意味がないので捨てる。
+    m_bodies[index].trail.clear();
+    m_bodies[index].trail.append(pos);
+    invalidateAcceleration();
+}
+
+void Simulation::setBodyVelocity(int index, const QPointF &vel)
+{
+    if (index < 0 || index >= m_bodies.size())
+        return;
+    m_bodies[index].vel = vel;
+}
+
 void Simulation::assignAppearance()
 {
     const int n = m_bodies.size();
