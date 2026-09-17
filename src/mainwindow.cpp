@@ -7,7 +7,11 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QGroupBox>
+#include <QBoxLayout>
+#include <QFrame>
 #include <QHBoxLayout>
+#include <QResizeEvent>
+#include <QScrollArea>
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
@@ -37,7 +41,21 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(m_view, 1);
+#ifdef Q_OS_WASM
+    // ブラウザの表示領域は狭いことがあるので、パネルはスクロールできるようにし、
+    // 幅が足りないときは applyResponsiveLayout() で縦積みに切り替える。
+    m_panel = buildControlPanel();
+    m_panelScroll = new QScrollArea(this);
+    m_panelScroll->setWidget(m_panel);
+    m_panelScroll->setWidgetResizable(true);
+    m_panelScroll->setFrameShape(QFrame::NoFrame);
+    m_panelScroll->viewport()->setAutoFillBackground(false);
+    m_panelScroll->setStyleSheet(QStringLiteral("background: transparent;"));
+    layout->addWidget(m_panelScroll, 0);
+    m_mainLayout = layout;
+#else
     layout->addWidget(buildControlPanel(), 0);
+#endif
     setCentralWidget(central);
 
     m_timer = new QTimer(this);
@@ -55,6 +73,38 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     QTimer::singleShot(0, this, [this] { m_view->fitToContents(); });
     updateReadout();
 }
+
+#ifdef Q_OS_WASM
+// 幅が足りないときはビューを上、操作パネルを下に積み替える。
+// 300px 固定のパネルを横に並べたままだと、スマホでは可視域からはみ出す。
+void MainWindow::applyResponsiveLayout()
+{
+    if (!m_mainLayout || !m_panelScroll || !m_panel)
+        return;
+
+    const bool narrow = width() < 720;
+    m_mainLayout->setDirection(narrow ? QBoxLayout::TopToBottom
+                                      : QBoxLayout::LeftToRight);
+    if (narrow) {
+        m_panel->setFixedWidth(qMax(220, width() - 8));
+        m_panelScroll->setMinimumWidth(0);
+        m_panelScroll->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_panelScroll->setMaximumHeight(qRound(height() * 0.5));
+        m_panelScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    } else {
+        m_panel->setFixedWidth(300);
+        m_panelScroll->setFixedWidth(316);       // スクロールバーの分
+        m_panelScroll->setMaximumHeight(QWIDGETSIZE_MAX);
+        m_panelScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    }
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    applyResponsiveLayout();
+}
+#endif
 
 QWidget *MainWindow::buildControlPanel()
 {

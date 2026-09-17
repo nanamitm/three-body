@@ -36,7 +36,20 @@ private slots:
     void resetSimulation();
     void onPresetChanged(int index);
 
+protected:
+#ifdef Q_OS_WASM
+    void resizeEvent(QResizeEvent *event) override;
+#endif
+
 private:
+#ifdef Q_OS_WASM
+    // 画面が狭いときはビューとパネルを縦に積む
+    void applyResponsiveLayout();
+
+    class QBoxLayout *m_mainLayout = nullptr;
+    QWidget *m_panel = nullptr;
+    class QScrollArea *m_panelScroll = nullptr;
+#endif
     QWidget *buildControlPanel();
     void retranslateUi();
     void updateSpeedLabel();
