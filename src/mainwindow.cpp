@@ -11,7 +11,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSettings>
+#include "appsettings.h"
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -123,7 +123,7 @@ QWidget *MainWindow::buildControlPanel()
         const QString code = m_languageBox->itemData(index).toString();
         i18n::install(code);
         // 言語は次回起動時も引き継ぐ。
-        QSettings().setValue(QStringLiteral("language"), code);
+        AppSettings().setValue(QStringLiteral("language"), code);
         // 翻訳の入れ替えで LanguageChange が飛び、retranslateUi() が呼ばれる。
     });
     v->addWidget(m_languageLabel);

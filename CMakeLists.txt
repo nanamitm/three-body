@@ -16,7 +16,12 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-option(THREE_BODY_BUILD_TESTS "Build the test suite" ON)
+# wasm ではテストを実行できないので既定で外す。
+if(EMSCRIPTEN)
+    option(THREE_BODY_BUILD_TESTS "Build the test suite" OFF)
+else()
+    option(THREE_BODY_BUILD_TESTS "Build the test suite" ON)
+endif()
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 
@@ -63,6 +68,23 @@ set_target_properties(three-body PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON
 )
+
+# ===== WebAssembly 固有 =====
+if(EMSCRIPTEN)
+    # Qt wasm は DejaVu しか持たないので、日本語 UI 用のフォントを埋め込む。
+    qt_add_resources(three-body "fonts"
+        PREFIX "/fonts"
+        BASE resources/fonts
+        FILES resources/fonts/NotoSansJP-subset.ttf
+    )
+
+    set_target_properties(three-body PROPERTIES
+        QT_WASM_INITIAL_MEMORY "64MB"
+    )
+
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/wasm/index.html
+                   ${CMAKE_CURRENT_BINARY_DIR}/index.html COPYONLY)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS three-body

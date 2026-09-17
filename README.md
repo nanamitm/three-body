@@ -130,6 +130,48 @@ three-body --preset ring --bodies 40
 three-body -p pythagorean -i rk4
 ```
 
+## Web version (Qt for WebAssembly)
+
+The same application, compiled to WebAssembly and published on GitHub Pages:
+**https://nanamitm.github.io/three-body/**
+
+Everything the desktop build does works there; the language choice is kept in the
+browser's `localStorage` instead of `QSettings`, and the window follows the browser
+window as it is resized. The first load downloads about 5 MB (gzipped).
+
+The simulation runs on the main thread, so the single-threaded Qt for WebAssembly is
+enough — no `SharedArrayBuffer`, and therefore no COOP/COEP headers, which GitHub Pages
+cannot send anyway.
+
+**Requirements**
+
+- Qt 6.11.1 for WebAssembly (`wasm_singlethread`) plus the matching host Qt
+- Emscripten 4.0.7 — the version this Qt was built with; others are rejected
+
+```bash
+source /path/to/emsdk/emsdk_env.sh
+/path/to/Qt/6.11.1/wasm_singlethread/bin/qt-cmake -S . -B build-wasm   -DCMAKE_BUILD_TYPE=Release   -DQT_HOST_PATH=/path/to/Qt/6.11.1/gcc_64
+cmake --build build-wasm
+python -m http.server 8080 --directory build-wasm   # then open /index.html
+```
+
+`.github/workflows/pages.yml` builds and deploys this on every push to `main`.
+What is published is assembled by `wasm/make-dist.py`, which puts the content hash in
+each asset's name — GitHub Pages serves everything with `Cache-Control: max-age=600`,
+so without that a browser could pair a fresh `index.html` with a stale wasm.
+
+### Japanese font
+
+Qt for WebAssembly bundles DejaVu only, so the Japanese UI would render as tofu.
+`resources/fonts/NotoSansJP-subset.ttf` is a Regular instance of Noto Sans JP subset to
+the ~465 characters the UI and the translations use (94 KB, SIL Open Font License 1.1).
+Regenerate it after adding Japanese strings:
+
+```bash
+python -m pip install fonttools
+python tools/subset_font.py path/to/NotoSansJP.ttf
+```
+
 ## Building
 
 Requirements: **Qt 6.5+**, **CMake 3.21+**, **Ninja**, and a C++17 compiler.

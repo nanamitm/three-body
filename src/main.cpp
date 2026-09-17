@@ -1,3 +1,4 @@
+#include "appsettings.h"
 #include "i18n.h"
 #include "mainwindow.h"
 #include "simulation.h"
@@ -5,7 +6,32 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QIcon>
-#include <QSettings>
+
+#ifdef Q_OS_WASM
+#include <QFont>
+#include <QFontDatabase>
+#include <QScreen>
+
+// Qt for WebAssembly は DejaVu しか同梱していないので、そのままだと日本語が
+// 豆腐になる。UI と翻訳で使う文字だけに絞ったフォントを読み込む
+// （resources/fonts/、tools/subset_font.py で生成）。
+static void loadJapaneseFont(QApplication &app)
+{
+    const int id = QFontDatabase::addApplicationFont(
+        QStringLiteral(":/fonts/NotoSansJP-subset.ttf"));
+    if (id < 0) {
+        qWarning("failed to load the bundled Japanese font");
+        return;
+    }
+    const QStringList families = QFontDatabase::applicationFontFamilies(id);
+    if (families.isEmpty())
+        return;
+
+    QFont font = app.font();
+    font.setFamily(families.first());
+    app.setFont(font);
+}
+#endif
 
 int main(int argc, char *argv[])
 {
@@ -16,9 +42,13 @@ int main(int argc, char *argv[])
     app.setStyle(QStringLiteral("Fusion"));
     app.setWindowIcon(QIcon(QStringLiteral(":/app.ico")));
 
+#ifdef Q_OS_WASM
+    loadJapaneseFont(app);
+#endif
+
     // 前回選ばれた言語を復元してから UI 文字列を組み立てる。
     // 設定がなければシステムのロケールに従う。
-    i18n::install(QSettings().value(QStringLiteral("language"),
+    i18n::install(AppSettings().value(QStringLiteral("language"),
                                     QString::fromLatin1(i18n::kSystemLanguage))
                       .toString());
 
@@ -96,6 +126,15 @@ int main(int argc, char *argv[])
 
     MainWindow window;
     window.applyStartupOptions(preset, bodyCount, integrator);
+#ifdef Q_OS_WASM
+    // ブラウザの表示領域いっぱいに広げ、リサイズにも追従する
+    // （Qt for WebAssembly はウィンドウを自動では追従させない）。
+    if (QScreen *screen = app.primaryScreen()) {
+        window.setGeometry(screen->geometry());
+        QObject::connect(screen, &QScreen::geometryChanged, &window,
+                         [&window](const QRect &g) { window.setGeometry(g); });
+    }
+#endif
     window.show();
 
     return app.exec();
