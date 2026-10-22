@@ -205,6 +205,8 @@ A `debug` preset is available as well.
 
 ### Tests
 
+GitHub Actions builds and tests the application on Windows (MSVC) and Linux (GCC).
+
 Qt Test covers the conserved quantities, integrator accuracy, the mouse editing and the
 language switching.
 
